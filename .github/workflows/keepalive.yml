@@ -1,10 +1,10 @@
 name: Manter o Supabase ativo
 
 # O plano gratis do Supabase pausa projetos sem uso por 1 semana. Este aviso (um "ping" inofensivo)
-# roda todo dia e evita a pausa. Usa so a chave PUBLICA que ja esta em public/config.js.
+# roda a cada 2 dias (a pausa e com 7 dias parado) e evita a pausa. Usa so a chave PUBLICA que ja esta em public/config.js.
 on:
   schedule:
-    - cron: '17 6 * * *'
+    - cron: '17 6 */2 * *'
   workflow_dispatch:
 
 permissions: {}
@@ -22,5 +22,11 @@ jobs:
           URL=$(grep -oP "supabaseUrl: '\K[^']+" public/config.js)
           KEY=$(grep -oP "supabaseAnonKey: '\K[^']+" public/config.js)
           test -n "$URL" && test -n "$KEY"
+          # 1) funcao no banco (precisa dar certo: se falhar, o GitHub avisa por e-mail que o servidor caiu/pausou)
           curl -fsS -X POST "$URL/rest/v1/rpc/ping" -H "apikey: $KEY" -H "Content-Type: application/json" -d '{}'
           echo
+          # 2) servico de login
+          curl -fsS "$URL/auth/v1/settings" -H "apikey: $KEY" -o /dev/null
+          # 3) leitura de uma tabela real (a resposta "sem permissao" e esperada para visitantes; so serve para o Supabase ver uso do banco)
+          curl -sS "$URL/rest/v1/songs?select=id&limit=1" -H "apikey: $KEY" -o /dev/null || true
+          echo ok
