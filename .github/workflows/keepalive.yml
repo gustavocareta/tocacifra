@@ -1,10 +1,10 @@
 name: Manter o Supabase ativo
 
 # O plano gratis do Supabase pausa projetos sem uso por 1 semana. Este aviso (um "ping" inofensivo)
-# roda a cada 3 dias e evita a pausa. Usa so a chave PUBLICA que ja esta em public/config.js.
+# roda todo dia e evita a pausa. Usa so a chave PUBLICA que ja esta em public/config.js.
 on:
   schedule:
-    - cron: '17 6 */3 * *'
+    - cron: '17 6 * * *'
   workflow_dispatch:
 
 permissions: {}
