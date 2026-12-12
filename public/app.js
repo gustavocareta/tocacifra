@@ -121,13 +121,23 @@ function loadCache() {
  * Baixa tudo do servidor e guarda para uso offline. Antes, envia as edicoes feitas sem internet.
  * Sem rede, mantem o que ja foi baixado (e as edicoes pendentes).
  */
+/** Espera `p` no maximo `ms`; passado disso conta como "sem conexao" (rede ruim/servidor fora do ar nao pode travar o app). */
+const withTimeout = (p, ms) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new OfflineError('Tempo esgotado.')), ms);
+  p.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+});
+const SYNC_TIMEOUT = 6000;
+
 async function refresh() {
   try {
-    await flushQueue();
-    if (store.queue.length) { data.online = true; renderNav(); return; } // ainda ha pendencias: nao sobrescreve o local
-    const s = await backend.sync();
-    Object.assign(data, { songs: s.songs, setlists: s.setlists, at: s.at, online: true });
-    store.cache = { songs: s.songs, setlists: s.setlists, at: s.at };
+    if (navigator.onLine === false) throw new OfflineError('Sem internet.');
+    await withTimeout((async () => {
+      await flushQueue();
+      if (store.queue.length) { data.online = true; renderNav(); return; } // ainda ha pendencias: nao sobrescreve o local
+      const s = await backend.sync();
+      Object.assign(data, { songs: s.songs, setlists: s.setlists, at: s.at, online: true });
+      store.cache = { songs: s.songs, setlists: s.setlists, at: s.at };
+    })(), SYNC_TIMEOUT);
   } catch (e) {
     if (!(e instanceof OfflineError)) throw e;
     data.online = false;
@@ -725,8 +735,15 @@ route(/^#\/song\/(new|-?\d+)(\?prefill=1)?$/, async (view, id, prefill) => {
 });
 
 /* ---------------- repertorios ---------------- */
+let setlistsBg = false;
 route(/^#\/setlists$/, async (view) => {
-  await refresh();
+  // com cache, abre na hora e sincroniza em segundo plano (redesenha uma vez se algo mudou)
+  if (!data.at) await refresh();
+  else if (!setlistsBg) {
+    setlistsBg = true;
+    const before = data.at;
+    refresh().then(() => { if (data.at !== before && location.hash === '#/setlists') navigate(); }).catch(() => {}).finally(() => { setlistsBg = false; });
+  }
   const items = data.setlists.map((s) => {
     const n = s.items.filter((i) => i.songId != null).length;
     return h('div', { class: 'li' },
@@ -1529,7 +1546,8 @@ async function boot() {
   backend.onPasswordRecovery = () => { location.hash = '#/nova-senha'; };
 
   // restaura o login salvo; sem internet e sem como confirmar, mantem o login e o conteudo ja baixado
-  const r = await backend.init();
+  // (o Supabase tenta renovar o login pela rede por ate ~30 s; aqui so esperamos alguns segundos e seguimos com o login salvo)
+  const r = await withTimeout(backend.init(), 3000).catch(() => ({ user: null, offline: true }));
   if (backend.kind === 'supabase') {
     if (r.user) { store.token = 'sb'; store.user = r.user; } // 'sb' = marcador de "logado"; a sessao real fica com o Supabase
     else if (!r.offline) { store.token = null; store.user = null; }
