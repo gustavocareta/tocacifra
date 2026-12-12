@@ -1547,11 +1547,16 @@ async function boot() {
 
   // restaura o login salvo; sem internet e sem como confirmar, mantem o login e o conteudo ja baixado
   // (o Supabase tenta renovar o login pela rede por ate ~30 s; aqui so esperamos alguns segundos e seguimos com o login salvo)
-  const r = await withTimeout(backend.init(), 3000).catch(() => ({ user: null, offline: true }));
-  if (backend.kind === 'supabase') {
+  const applyInit = (r) => {
+    if (backend.kind !== 'supabase') return;
     if (r.user) { store.token = 'sb'; store.user = r.user; } // 'sb' = marcador de "logado"; a sessao real fica com o Supabase
     else if (!r.offline) { store.token = null; store.user = null; }
-  }
+  };
+  const initP = withTimeout(backend.init(), 3000).catch(() => ({ user: null, offline: true }));
+  if (store.token && !location.search) {
+    // ja logado neste aparelho: abre na hora com o login salvo e confere em segundo plano (so sai da conta se o servidor disser que a sessao acabou)
+    initP.then((r) => { const was = store.token; applyInit(r); if (was && !store.token) navigate(); });
+  } else applyInit(await initP);
   if (location.search) history.replaceState(null, '', location.pathname + location.hash); // limpa o ?code=... do link do e-mail
 
   loadCache();
